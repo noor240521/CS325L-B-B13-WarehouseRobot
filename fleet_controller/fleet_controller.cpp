@@ -131,6 +131,7 @@ void readPipe(int ms) {
 }
 
 int main() {
+    cout << unitbuf;   // send output right away (the GUI reads it)
     signal(SIGCHLD, onChild);
     signal(SIGINT, onInterrupt);
 

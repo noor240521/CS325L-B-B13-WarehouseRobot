@@ -1,0 +1,10 @@
+robot
+fleet_controller
+fleet_signals
+fleet_threads
+fleet_scheduling
+path_reader_test
+gui/Makefile
+gui/*.o
+gui/b13_gui
+gui/.qmake.stash
