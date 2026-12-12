@@ -67,7 +67,7 @@ int main(int argc, char *argv[]) {
 
     // ---------- The Fleet Controller runs as a separate process ----------
     QProcess *controller = new QProcess(&window);
-    controller->setWorkingDirectory("../fleet_controller");
+    controller->setWorkingDirectory("../module1-249589");
     controller->setProcessChannelMode(QProcess::MergedChannels);
 
     QString *pending = new QString();   // text that does not end in a full line yet
