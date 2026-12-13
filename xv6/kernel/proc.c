@@ -420,56 +420,6 @@ kwait(uint64 addr)
   }
 }
 
-// Per-CPU process scheduler.
-// Each CPU calls scheduler() after setting itself up.
-// Scheduler never returns.  It loops, doing:
-//  - choose a process to run.
-//  - swtch to start running that process.
-//  - eventually that process transfers control
-//    via swtch back to the scheduler.
-void
-scheduler(void)
-{
-  struct proc *p;
-  struct cpu *c = mycpu();
-
-  c->proc = 0;
-  for (;;) {
-    // The most recent process to run may have had interrupts
-    // turned off; enable them to avoid a deadlock if all
-    // processes are waiting. Then turn them back off
-    // to avoid a possible race between an interrupt
-    // and wfi.
-    intr_on();
-    intr_off();
-
-    int found = 0;
-    for (p = proc; p < &proc[NPROC]; p++) {
-      acquire(&p->lock);
-      if (p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
-
-        // Don't re-enable interrupts on release.
-        mycpu()->intena = 0;
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
-      }
-      release(&p->lock);
-    }
-    if (found == 0) {
-      // nothing to run; stop running on this core until an interrupt.
-      asm volatile("wfi");
-    }
-  }
-}
 
 // Switch to scheduler.  Must hold only p->lock
 // and have changed proc->state. Saves and restores
@@ -724,4 +674,70 @@ setpriority(int pid, int prio)
     release(&p->lock);
   }
   return -1;
+}
+// Per-CPU process scheduler (priority scheduling).
+// Each CPU calls scheduler() after setting itself up.
+// Scheduler never returns.  It loops, doing:
+//  - choose the RUNNABLE process with the smallest priority number
+//    (1 = most urgent). Processes with the same priority take turns.
+//  - swtch to start running that process.
+//  - eventually that process transfers control
+//    via swtch back to the scheduler.
+void
+scheduler(void)
+{
+  struct proc *p;
+  struct proc *best;
+  int bestPrio;
+  int start = 0;   // where to start looking: gives turns to equal priorities
+  int i;
+  struct cpu *c = mycpu();
+
+  c->proc = 0;
+  for (;;) {
+    // The most recent process to run may have had interrupts
+    // turned off; enable them to avoid a deadlock if all
+    // processes are waiting. Then turn them back off
+    // to avoid a possible race between an interrupt
+    // and wfi.
+    intr_on();
+    intr_off();
+
+    // Step 1: look at every process and remember the RUNNABLE one
+    // with the smallest priority number.
+    best = 0;
+    bestPrio = 11;
+    for (i = 0; i < NPROC; i++) {
+      p = &proc[(start + i) % NPROC];
+      acquire(&p->lock);
+      if (p->state == RUNNABLE && p->priority < bestPrio) {
+        bestPrio = p->priority;
+        best = p;
+      }
+      release(&p->lock);
+    }
+
+    // Nothing to run: wait for an interrupt.
+    if (best == 0) {
+      asm volatile("wfi");
+      continue;
+    }
+
+    // Step 2: run it. Check the state again, because another CPU
+    // may have taken this process in the meantime.
+    acquire(&best->lock);
+    if (best->state == RUNNABLE) {
+      best->state = RUNNING;
+      c->proc = best;
+      swtch(&c->context, &best->context);
+
+      // Don't re-enable interrupts on release.
+      mycpu()->intena = 0;
+
+      // Process is done running for now.
+      c->proc = 0;
+      start = (best - proc + 1) % NPROC;   // next time, start after this one
+    }
+    release(&best->lock);
+  }
 }
