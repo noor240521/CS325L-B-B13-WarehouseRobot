@@ -1,3 +1,4 @@
+
 #include "types.h"
 #include "param.h"
 #include "memlayout.h"
@@ -123,6 +124,7 @@ allocproc(void)
 
 found:
   p->pid = allocpid();
+  p->priority = 5;
   p->state = USED;
 
   // Allocate a trapframe page.
@@ -700,4 +702,26 @@ procdump(void)
     printk("%d %s %s", p->pid, state, p->name);
     printk("\n");
   }
+}
+// Set the scheduling priority of process pid.
+// prio: 1 = most urgent, 10 = least urgent.
+// Returns 0 on success, -1 if prio is out of range or pid is not found.
+int
+setpriority(int pid, int prio)
+{
+  struct proc *p;
+
+  if(prio < 1 || prio > 10)
+    return -1;
+
+  for(p = proc; p < &proc[NPROC]; p++){
+    acquire(&p->lock);
+    if(p->pid == pid && p->state != UNUSED){
+      p->priority = prio;
+      release(&p->lock);
+      return 0;
+    }
+    release(&p->lock);
+  }
+  return -1;
 }
