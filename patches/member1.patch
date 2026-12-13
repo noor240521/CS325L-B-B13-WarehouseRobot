@@ -1,0 +1,395 @@
+From 37d37c9548c6033a2f1d7ce87697f15950d5c488 Mon Sep 17 00:00:00 2001
+From: "Noor (249589)" <noorabbasi459@gmail.com>
+Date: Sun, 13 Dec 2026 20:02:31 +0500
+Subject: [PATCH 1/2] module1: add setpriority system call and prio_test to xv6
+
+---
+ xv6/Makefile         |  1 +
+ xv6/kernel/defs.h    |  1 +
+ xv6/kernel/proc.c    | 24 ++++++++++++++++++++++++
+ xv6/kernel/proc.h    |  1 +
+ xv6/kernel/syscall.c |  2 ++
+ xv6/kernel/syscall.h |  1 +
+ xv6/kernel/sysproc.c |  9 +++++++++
+ xv6/user/prio_test.c | 15 +++++++++++++++
+ xv6/user/user.h      |  1 +
+ xv6/user/usys.pl     |  1 +
+ 10 files changed, 56 insertions(+)
+ create mode 100644 xv6/user/prio_test.c
+
+diff --git a/xv6/Makefile b/xv6/Makefile
+index a26f3db..516287c 100644
+--- a/xv6/Makefile
++++ b/xv6/Makefile
+@@ -147,6 +147,7 @@ UPROGS=\
+ 	$U/_grind\
+ 	$U/_wc\
+ 	$U/_zombie\
++$U/_prio_test\
+ 	$U/_logstress\
+ 	$U/_forphan\
+ 	$U/_dorphan\
+diff --git a/xv6/kernel/defs.h b/xv6/kernel/defs.h
+index 0ae6896..4becb59 100644
+--- a/xv6/kernel/defs.h
++++ b/xv6/kernel/defs.h
+@@ -87,6 +87,7 @@ void            proc_mapstacks(pagetable_t);
+ pagetable_t     proc_pagetable(struct proc *);
+ void            proc_freepagetable(pagetable_t, uint64);
+ int             kkill(int);
++int             setpriority(int, int);
+ int             killed(struct proc*);
+ void            setkilled(struct proc*);
+ struct cpu*     mycpu(void);
+diff --git a/xv6/kernel/proc.c b/xv6/kernel/proc.c
+index 31f23a3..20cf0e5 100644
+--- a/xv6/kernel/proc.c
++++ b/xv6/kernel/proc.c
+@@ -1,3 +1,4 @@
++
+ #include "types.h"
+ #include "param.h"
+ #include "memlayout.h"
+@@ -123,6 +124,7 @@ allocproc(void)
+ 
+ found:
+   p->pid = allocpid();
++  p->priority = 5;
+   p->state = USED;
+ 
+   // Allocate a trapframe page.
+@@ -701,3 +703,25 @@ procdump(void)
+     printk("\n");
+   }
+ }
++// Set the scheduling priority of process pid.
++// prio: 1 = most urgent, 10 = least urgent.
++// Returns 0 on success, -1 if prio is out of range or pid is not found.
++int
++setpriority(int pid, int prio)
++{
++  struct proc *p;
++
++  if(prio < 1 || prio > 10)
++    return -1;
++
++  for(p = proc; p < &proc[NPROC]; p++){
++    acquire(&p->lock);
++    if(p->pid == pid && p->state != UNUSED){
++      p->priority = prio;
++      release(&p->lock);
++      return 0;
++    }
++    release(&p->lock);
++  }
++  return -1;
++}
+diff --git a/xv6/kernel/proc.h b/xv6/kernel/proc.h
+index 5603697..1a62982 100644
+--- a/xv6/kernel/proc.h
++++ b/xv6/kernel/proc.h
+@@ -88,6 +88,7 @@ struct proc {
+   int killed;           // If non-zero, have been killed
+   int xstate;           // Exit status to be returned to parent's wait
+   int pid;              // Process ID
++  int priority;                // Scheduling priority (1 = most urgent, 10 = least)
+ 
+   // wait_lock must be held when using this:
+   struct proc *parent; // Parent process
+diff --git a/xv6/kernel/syscall.c b/xv6/kernel/syscall.c
+index 1800f20..5a8a367 100644
+--- a/xv6/kernel/syscall.c
++++ b/xv6/kernel/syscall.c
+@@ -102,6 +102,7 @@ extern uint64 sys_unlink(void);
+ extern uint64 sys_link(void);
+ extern uint64 sys_mkdir(void);
+ extern uint64 sys_close(void);
++extern uint64 sys_setpriority(void);
+ extern uint64 sys_sync(void);
+ 
+ // An array mapping syscall numbers from syscall.h
+@@ -129,6 +130,7 @@ static uint64 (*syscalls[])(void) = {
+   [SYS_link]    = sys_link,
+   [SYS_mkdir]   = sys_mkdir,
+   [SYS_close]   = sys_close,
++  [SYS_setpriority] = sys_setpriority,
+   [SYS_sync]    = sys_sync,
+   // clang-format on
+ };
+diff --git a/xv6/kernel/syscall.h b/xv6/kernel/syscall.h
+index 5a4a39f..6452472 100644
+--- a/xv6/kernel/syscall.h
++++ b/xv6/kernel/syscall.h
+@@ -21,3 +21,4 @@
+ #define SYS_mkdir  20
+ #define SYS_close  21
+ #define SYS_sync   22
++#define SYS_setpriority 23
+diff --git a/xv6/kernel/sysproc.c b/xv6/kernel/sysproc.c
+index cd25557..5f7d254 100644
+--- a/xv6/kernel/sysproc.c
++++ b/xv6/kernel/sysproc.c
+@@ -110,3 +110,12 @@ sys_uptime(void)
+   release(&tickslock);
+   return xticks;
+ }
++uint64
++sys_setpriority(void)
++{
++  int pid, prio;
++
++  argint(0, &pid);
++  argint(1, &prio);
++  return setpriority(pid, prio);
++}
+diff --git a/xv6/user/prio_test.c b/xv6/user/prio_test.c
+new file mode 100644
+index 0000000..49440ab
+--- /dev/null
++++ b/xv6/user/prio_test.c
+@@ -0,0 +1,15 @@
++#include "kernel/types.h"
++#include "user/user.h"
++
++// Test for the setpriority system call (Noor, Member 1)
++int
++main(void)
++{
++  int pid = getpid();
++
++  printf("prio_test: my pid is %d\n", pid);
++  printf("setpriority(%d, 3) returned %d (should be 0)\n", pid, setpriority(pid, 3));
++  printf("setpriority(%d, 99) returned %d (should be -1)\n", pid, setpriority(pid, 99));
++  printf("setpriority(9999, 3) returned %d (should be -1)\n", setpriority(9999, 3));
++  exit(0);
++}
+diff --git a/xv6/user/user.h b/xv6/user/user.h
+index 29aad59..d92f41e 100644
+--- a/xv6/user/user.h
++++ b/xv6/user/user.h
+@@ -24,6 +24,7 @@ int getpid(void);
+ char *sys_sbrk(int, int);
+ int pause(int);
+ int uptime(void);
++int setpriority(int, int);
+ int sync(void);
+ 
+ // ulib.c
+diff --git a/xv6/user/usys.pl b/xv6/user/usys.pl
+index 4d054e8..c3e6bf9 100755
+--- a/xv6/user/usys.pl
++++ b/xv6/user/usys.pl
+@@ -43,3 +43,4 @@ entry("sbrk");
+ entry("pause");
+ entry("uptime");
+ entry("sync");
++entry("setpriority");
+-- 
+2.53.0
+
+
+From be2c7c4a61179945a3eb6347078e6630ff54b63b Mon Sep 17 00:00:00 2001
+From: "Noor (249589)" <noorabbasi459@gmail.com>
+Date: Sun, 13 Dec 2026 20:07:18 +0500
+Subject: [PATCH 2/2] module1: replace xv6 round robin scheduler with priority
+ scheduler
+
+---
+ xv6/kernel/proc.c    | 116 ++++++++++++++++++++++++-------------------
+ xv6/user/prio_test.c |  41 ++++++++++++++-
+ 2 files changed, 106 insertions(+), 51 deletions(-)
+
+diff --git a/xv6/kernel/proc.c b/xv6/kernel/proc.c
+index 20cf0e5..19cc0d6 100644
+--- a/xv6/kernel/proc.c
++++ b/xv6/kernel/proc.c
+@@ -420,56 +420,6 @@ kwait(uint64 addr)
+   }
+ }
+ 
+-// Per-CPU process scheduler.
+-// Each CPU calls scheduler() after setting itself up.
+-// Scheduler never returns.  It loops, doing:
+-//  - choose a process to run.
+-//  - swtch to start running that process.
+-//  - eventually that process transfers control
+-//    via swtch back to the scheduler.
+-void
+-scheduler(void)
+-{
+-  struct proc *p;
+-  struct cpu *c = mycpu();
+-
+-  c->proc = 0;
+-  for (;;) {
+-    // The most recent process to run may have had interrupts
+-    // turned off; enable them to avoid a deadlock if all
+-    // processes are waiting. Then turn them back off
+-    // to avoid a possible race between an interrupt
+-    // and wfi.
+-    intr_on();
+-    intr_off();
+-
+-    int found = 0;
+-    for (p = proc; p < &proc[NPROC]; p++) {
+-      acquire(&p->lock);
+-      if (p->state == RUNNABLE) {
+-        // Switch to chosen process.  It is the process's job
+-        // to release its lock and then reacquire it
+-        // before jumping back to us.
+-        p->state = RUNNING;
+-        c->proc = p;
+-        swtch(&c->context, &p->context);
+-
+-        // Don't re-enable interrupts on release.
+-        mycpu()->intena = 0;
+-
+-        // Process is done running for now.
+-        // It should have changed its p->state before coming back.
+-        c->proc = 0;
+-        found = 1;
+-      }
+-      release(&p->lock);
+-    }
+-    if (found == 0) {
+-      // nothing to run; stop running on this core until an interrupt.
+-      asm volatile("wfi");
+-    }
+-  }
+-}
+ 
+ // Switch to scheduler.  Must hold only p->lock
+ // and have changed proc->state. Saves and restores
+@@ -725,3 +675,69 @@ setpriority(int pid, int prio)
+   }
+   return -1;
+ }
++// Per-CPU process scheduler (priority scheduling).
++// Each CPU calls scheduler() after setting itself up.
++// Scheduler never returns.  It loops, doing:
++//  - choose the RUNNABLE process with the smallest priority number
++//    (1 = most urgent). Processes with the same priority take turns.
++//  - swtch to start running that process.
++//  - eventually that process transfers control
++//    via swtch back to the scheduler.
++void
++scheduler(void)
++{
++  struct proc *p;
++  struct proc *best;
++  int bestPrio;
++  int start = 0;   // where to start looking: gives turns to equal priorities
++  int i;
++  struct cpu *c = mycpu();
++
++  c->proc = 0;
++  for (;;) {
++    // The most recent process to run may have had interrupts
++    // turned off; enable them to avoid a deadlock if all
++    // processes are waiting. Then turn them back off
++    // to avoid a possible race between an interrupt
++    // and wfi.
++    intr_on();
++    intr_off();
++
++    // Step 1: look at every process and remember the RUNNABLE one
++    // with the smallest priority number.
++    best = 0;
++    bestPrio = 11;
++    for (i = 0; i < NPROC; i++) {
++      p = &proc[(start + i) % NPROC];
++      acquire(&p->lock);
++      if (p->state == RUNNABLE && p->priority < bestPrio) {
++        bestPrio = p->priority;
++        best = p;
++      }
++      release(&p->lock);
++    }
++
++    // Nothing to run: wait for an interrupt.
++    if (best == 0) {
++      asm volatile("wfi");
++      continue;
++    }
++
++    // Step 2: run it. Check the state again, because another CPU
++    // may have taken this process in the meantime.
++    acquire(&best->lock);
++    if (best->state == RUNNABLE) {
++      best->state = RUNNING;
++      c->proc = best;
++      swtch(&c->context, &best->context);
++
++      // Don't re-enable interrupts on release.
++      mycpu()->intena = 0;
++
++      // Process is done running for now.
++      c->proc = 0;
++      start = (best - proc + 1) % NPROC;   // next time, start after this one
++    }
++    release(&best->lock);
++  }
++}
+diff --git a/xv6/user/prio_test.c b/xv6/user/prio_test.c
+index 49440ab..26d58cf 100644
+--- a/xv6/user/prio_test.c
++++ b/xv6/user/prio_test.c
+@@ -1,15 +1,54 @@
+ #include "kernel/types.h"
+ #include "user/user.h"
+ 
+-// Test for the setpriority system call (Noor, Member 1)
++// Test for setpriority and the priority scheduler (Noor, Member 1).
++// Run xv6 with one CPU:  make qemu CPUS=1
++// Three children do the same work at priorities 8, 5 and 2.
++// The most urgent child (smallest number) must finish first.
++
++void
++work(int prio)
++{
++  volatile int i;
++
++  for(i = 0; i < 30000000; i++)
++    ;
++  printf("child with priority %d finished\n", prio);
++}
++
+ int
+ main(void)
+ {
+   int pid = getpid();
++  int prios[3] = {8, 5, 2};
++  int i;
+ 
++  // Part 1: check the system call
+   printf("prio_test: my pid is %d\n", pid);
+   printf("setpriority(%d, 3) returned %d (should be 0)\n", pid, setpriority(pid, 3));
+   printf("setpriority(%d, 99) returned %d (should be -1)\n", pid, setpriority(pid, 99));
+   printf("setpriority(9999, 3) returned %d (should be -1)\n", setpriority(9999, 3));
++
++  // Part 2: check the scheduler
++  printf("\nScheduler test: 3 children with priorities 8, 5, 2\n");
++  setpriority(pid, 1);   // the parent stays the most urgent until it waits
++
++  for(i = 0; i < 3; i++){
++    int child = fork();
++    if(child < 0){
++      printf("fork failed\n");
++      exit(1);
++    }
++    if(child == 0){
++      work(prios[i]);
++      exit(0);
++    }
++    setpriority(child, prios[i]);   // the parent sets the child's priority
++  }
++
++  for(i = 0; i < 3; i++)
++    wait(0);
++
++  printf("Expected order with the priority scheduler: 2, then 5, then 8\n");
+   exit(0);
+ }
+-- 
+2.53.0
+
