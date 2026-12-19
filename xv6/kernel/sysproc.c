@@ -119,3 +119,12 @@ sys_setpriority(void)
   argint(1, &prio);
   return setpriority(pid, prio);
 }
+extern uint64 getmemsize(int);
+
+uint64
+sys_getmemsize(void)
+{
+  int pid;
+  argint(0, &pid);
+  return getmemsize(pid);
+}
