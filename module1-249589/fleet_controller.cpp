@@ -25,13 +25,22 @@ int robotOrder[ROBOTS] = {0, 0, 0};        // order each slot is working on
 int zoneGroup[ZONES] = {0, 0};             // process group id of each zone (0 = none yet)
 int zoneCount[ZONES] = {0, 0};             // robots alive in each zone
 bool zoneStopped[ZONES] = {false, false};  // is the zone frozen?
-pthread_mutex_t lockData = PTHREAD_MUTEX_INITIALIZER;   // M5: mutex
+pthread_mutex_t lockData = PTHREAD_MUTEX_INITIALIZER;   // M5: mutex for the data above
+pthread_mutex_t lockOut = PTHREAD_MUTEX_INITIALIZER;    // mutex for printing
 sem_t idleRobots;                                       // M5: semaphore
 
 int pipefd[2];                             // M2: pipe (robots -> controller)
 int fifoFd = -1;                           // M2: FIFO (controller -> Path & Traffic)
 bool stdinOpen = true;                     // commands come from stdin
 string inputBuffer;                        // part of a command line not finished yet
+
+// ---------- printing ----------
+// Print one whole line. The mutex stops lines of different threads from mixing.
+void say(const string& text) {
+    pthread_mutex_lock(&lockOut);
+    cout << text << endl;
+    pthread_mutex_unlock(&lockOut);
+}
 
 // ---------- M3: signals (handlers only set a flag) ----------
 volatile sig_atomic_t childFlag = 0;
@@ -46,7 +55,7 @@ char zoneLetter(int zone) { return 'A' + zone; }
 
 // ---------- M1: start a robot (fork + exec) ----------
 // Extra feature: every robot joins the process group of its zone.
-// Must be called while the mutex is locked.
+// Must be called while lockData is locked.
 void startRobot(int slot, int order) {
     string id = to_string(order);
     int zone = zoneOf(order);
@@ -71,12 +80,12 @@ void startRobot(int slot, int order) {
 
     if (zoneStopped[zone]) {               // a new robot in a stopped zone stays stopped
         kill(pid, SIGSTOP);
-        cout << "STATE|ORDER|" << order << "|STOPPED" << endl;
+        say("STATE|ORDER|" + to_string(order) + "|STOPPED");
     }
 }
 
 // ---------- extra feature: stop or resume one zone ----------
-// sig is SIGSTOP or SIGCONT. Must be called while the mutex is locked.
+// sig is SIGSTOP or SIGCONT. Must be called while lockData is locked.
 void zoneSignal(int zone, int sig) {
     if (zoneGroup[zone] > 0 && zoneCount[zone] > 0) {
         killpg(zoneGroup[zone], sig);      // one call reaches every robot of the zone
@@ -85,22 +94,22 @@ void zoneSignal(int zone, int sig) {
 
     for (int i = 0; i < ROBOTS; i++) {
         if (robotPid[i] > 0 && zoneOf(robotOrder[i]) == zone) {
-            cout << "STATE|ORDER|" << robotOrder[i] << "|"
-                 << (sig == SIGSTOP ? "STOPPED" : "WORKING") << endl;
+            say("STATE|ORDER|" + to_string(robotOrder[i]) + "|"
+                + (sig == SIGSTOP ? "STOPPED" : "WORKING"));
         }
     }
-    cout << "STATE|ZONE|" << zoneLetter(zone) << "|"
-         << (sig == SIGSTOP ? "STOPPED" : "RUNNING") << endl;
+    say(string("STATE|ZONE|") + zoneLetter(zone) + "|"
+        + (sig == SIGSTOP ? "STOPPED" : "RUNNING"));
 }
 
 // one command line: ESTOP, RESUME, ZSTOP A, ZRESUME A (or B)
 void handleCommand(string cmd) {
     pthread_mutex_lock(&lockData);
     if (cmd == "ESTOP") {
-        cout << "E-STOP: stopping all zones" << endl;
+        say("E-STOP: stopping all zones");
         for (int z = 0; z < ZONES; z++) zoneSignal(z, SIGSTOP);
     } else if (cmd == "RESUME") {
-        cout << "RESUME: continuing all zones" << endl;
+        say("RESUME: continuing all zones");
         for (int z = 0; z < ZONES; z++) zoneSignal(z, SIGCONT);
     } else if (cmd.size() == 7 && cmd.substr(0, 6) == "ZSTOP ") {
         int z = cmd[6] - 'A';
@@ -109,7 +118,7 @@ void handleCommand(string cmd) {
         int z = cmd[8] - 'A';
         if (z >= 0 && z < ZONES) zoneSignal(z, SIGCONT);
     } else {
-        cout << "Unknown command: " << cmd << endl;
+        say("Unknown command: " + cmd);
     }
     pthread_mutex_unlock(&lockData);
 }
@@ -129,7 +138,7 @@ void* dispatcher(void* arg) {
         orders.pop();
         int slot = 0;
         while (robotPid[slot] != 0) slot++;    // find a free robot slot
-        cout << "Dispatcher: order " << order << " given to a robot" << endl;
+        say("Dispatcher: order " + to_string(order) + " given to a robot");
         startRobot(slot, order);
         running++;
         pthread_mutex_unlock(&lockData);
@@ -146,8 +155,8 @@ void* monitor(void* arg) {
     while (true) {
         sleep(2);
         pthread_mutex_lock(&lockData);
-        cout << "Monitor: " << running << " robots working, "
-             << completed << "/" << TOTAL << " orders done" << endl;
+        say("Monitor: " + to_string(running) + " robots working, "
+            + to_string(completed) + "/" + to_string(TOTAL) + " orders done");
         pthread_mutex_unlock(&lockData);
     }
     return NULL;
@@ -163,119 +172,11 @@ void reapRobots() {
             if (robotPid[i] == pid) {
                 zoneCount[zoneOf(robotOrder[i])]--;     // this robot left its zone
                 if (WIFSIGNALED(status) && !stopFlag) {
-                    cout << "Robot for order " << robotOrder[i] << " was killed (signal "
-                         << WTERMSIG(status) << "), restarting it" << endl;
+                    say("Robot for order " + to_string(robotOrder[i]) + " was killed (signal "
+                        + to_string(WTERMSIG(status)) + "), restarting it");
                     startRobot(i, robotOrder[i]);
                 } else {
-                    cout << "Reaped robot for order " << robotOrder[i]
-                         << " (pid " << pid << ")" << endl;
+                    say("Reaped robot for order " + to_string(robotOrder[i])
+                        + " (pid " + to_string(pid) + ")");
                     robotPid[i] = 0;
                     running--;
-                    completed++;
-                    sem_post(&idleRobots);     // this robot is idle again
-                }
-            }
-        }
-        pthread_mutex_unlock(&lockData);
-    }
-}
-
-// read robot messages (pipe) and commands (stdin), wait at most 'ms' milliseconds
-void readInputs(int ms) {
-    struct pollfd p[2];
-    p[0].fd = pipefd[0];
-    p[0].events = POLLIN;
-    p[1].fd = stdinOpen ? 0 : -1;          // a negative fd is ignored by poll
-    p[1].events = POLLIN;
-    if (poll(p, 2, ms) <= 0) return;
-
-    char buffer[200];
-
-    if (p[0].revents & POLLIN) {
-        int n = read(pipefd[0], buffer, 199);
-        if (n > 0) {
-            buffer[n] = '\0';
-            cout << "[Controller got] " << buffer;
-        }
-    }
-
-    if (p[1].revents & (POLLIN | POLLHUP)) {
-        int n = read(0, buffer, 199);
-        if (n <= 0) {
-            stdinOpen = false;             // stdin closed: stop listening
-        } else {
-            inputBuffer.append(buffer, n);
-            size_t pos;
-            while ((pos = inputBuffer.find('\n')) != string::npos) {
-                string line = inputBuffer.substr(0, pos);
-                inputBuffer.erase(0, pos + 1);
-                if (!line.empty()) handleCommand(line);
-            }
-        }
-    }
-}
-
-int main() {
-    cout << unitbuf;                       // send output right away (the GUI reads it)
-    signal(SIGCHLD, onChild);
-    signal(SIGINT, onInterrupt);
-
-    mkfifo(FIFO_NAME, 0666);
-    // O_RDWR so the controller does not wait for the other module to open the FIFO
-    fifoFd = open(FIFO_NAME, O_RDWR | O_CLOEXEC);
-    pipe(pipefd);
-
-    for (int i = 1; i <= TOTAL; i++) orders.push(i);
-    sem_init(&idleRobots, 0, ROBOTS);
-
-    // M4: the monitor thread uses a non-default attribute (detached)
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-
-    pthread_t dispatcherThread, monitorThread;
-    pthread_create(&dispatcherThread, NULL, dispatcher, NULL);
-    pthread_create(&monitorThread, &attr, monitor, NULL);
-
-    // Main loop: read messages and commands, reap finished robots
-    while (!stopFlag) {
-        pthread_mutex_lock(&lockData);
-        bool done = (completed == TOTAL);
-        pthread_mutex_unlock(&lockData);
-        if (done) break;
-
-        if (childFlag) {
-            childFlag = 0;
-            reapRobots();
-        }
-        readInputs(200);
-    }
-
-    pthread_join(dispatcherThread, NULL);
-
-    if (stopFlag) {
-        cout << "Ctrl+C received: stopping all robots..." << endl;
-        pthread_mutex_lock(&lockData);
-        for (int i = 0; i < ROBOTS; i++) {
-            if (robotPid[i] > 0) {
-                kill(robotPid[i], SIGCONT);    // a stopped robot must be continued first
-                kill(robotPid[i], SIGTERM);    // then it can act on SIGTERM
-            }
-        }
-        pthread_mutex_unlock(&lockData);
-    }
-
-    while (waitpid(-1, NULL, 0) > 0) { }   // reap everything: no zombies
-    readInputs(0);                         // read any last messages
-
-    // clean up
-    close(pipefd[0]);
-    close(pipefd[1]);
-    close(fifoFd);
-    unlink(FIFO_NAME);                     // remove the FIFO
-    sem_destroy(&idleRobots);
-
-    if (stopFlag) cout << "Clean exit after Ctrl+C" << endl;
-    else cout << "All orders done" << endl;
-    return 0;
-}
