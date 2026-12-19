@@ -195,7 +195,7 @@ void readInputs(int ms) {
         int n = read(pipefd[0], buffer, 199);
         if (n > 0) {
             buffer[n] = '\0';
-            cout << "[Controller got] " << buffer;
+            pthread_mutex_lock(&lockData); cout << "[Controller got] " << buffer; pthread_mutex_unlock(&lockData);
         }
     }
 
