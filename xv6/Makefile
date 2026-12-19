@@ -146,8 +146,9 @@ UPROGS=\
 	$U/_usertests\
 	$U/_grind\
 	$U/_wc\
-	$U/_zombie\
-$U/_prio_test\
+        $U/_zombie\
+	$U/_prio_test\
+	$U/_mem_test\
 	$U/_logstress\
 	$U/_forphan\
 	$U/_dorphan\

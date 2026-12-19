@@ -103,6 +103,7 @@ extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 extern uint64 sys_setpriority(void);
+extern uint64 sys_getmemsize(void);
 extern uint64 sys_sync(void);
 
 // An array mapping syscall numbers from syscall.h
@@ -131,6 +132,7 @@ static uint64 (*syscalls[])(void) = {
   [SYS_mkdir]   = sys_mkdir,
   [SYS_close]   = sys_close,
   [SYS_setpriority] = sys_setpriority,
+  [SYS_getmemsize] = sys_getmemsize,
   [SYS_sync]    = sys_sync,
   // clang-format on
 };

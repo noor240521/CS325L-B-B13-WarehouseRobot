@@ -25,6 +25,7 @@ char *sys_sbrk(int, int);
 int pause(int);
 int uptime(void);
 int setpriority(int, int);
+int getmemsize(int);
 int sync(void);
 
 // ulib.c
