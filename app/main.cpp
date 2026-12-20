@@ -58,6 +58,7 @@ QPushButton#start { background-color: #16a34a; color: white; }
 QPushButton#start:hover { background-color: #22c55e; }
 QPushButton#start:disabled { background-color: #1e293b; color: #475569; }
 QPushButton#shutdown { background-color: #475569; }
+QPushButton#shutdown:disabled { background-color: #1e293b; color: #475569; }
 QPushButton#estop { background-color: #dc2626; color: white; font-size: 15px; padding: 12px 16px; }
 QPushButton#estop:hover { background-color: #ef4444; }
 QPushButton#estop:disabled { background-color: #1e293b; color: #475569; }
@@ -292,4 +293,128 @@ int main(int argc, char *argv[]) {
 
     // Called by Qt whenever the controller prints something (the window never waits)
     QObject::connect(controller, &QProcess::readyReadStandardOutput, [=]() {
-        *pending += QString::fromUtf8(controll
+        *pending += QString::fromUtf8(controller->readAllStandardOutput());
+        int cut = pending->lastIndexOf('\n');
+        if (cut < 0) return;
+        QString complete = pending->left(cut);
+        *pending = pending->mid(cut + 1);
+
+        QStringList lines = complete.split('\n');
+        for (int k = 0; k < lines.size(); k++) {
+            QString line = lines[k];
+            QRegularExpressionMatch m;
+
+            m = QRegularExpression("order (\\d+) given to a robot").match(line);
+            if (m.hasMatch()) {
+                setState(m.captured(1).toInt(), "Working");
+            }
+
+            m = QRegularExpression("Robot (\\d+) step (\\d+)").match(line);
+            if (m.hasMatch()) {
+                setProgress(m.captured(1).toInt(), m.captured(2).toInt());
+            }
+
+            m = QRegularExpression("Reaped robot for order (\\d+)").match(line);
+            if (m.hasMatch()) {
+                setState(m.captured(1).toInt(), "Done");
+                setProgress(m.captured(1).toInt(), 5);
+            }
+
+            m = QRegularExpression("Robot for order (\\d+) was killed").match(line);
+            if (m.hasMatch()) {
+                setState(m.captured(1).toInt(), "Restarted");
+            }
+
+            // Extra feature: STATE|ORDER|3|STOPPED
+            m = QRegularExpression("STATE\\|ORDER\\|(\\d+)\\|(\\w+)").match(line);
+            if (m.hasMatch()) {
+                if (m.captured(2) == "STOPPED") setState(m.captured(1).toInt(), "Stopped");
+                else setState(m.captured(1).toInt(), "Working");
+            }
+
+            // Extra feature: STATE|ZONE|A|STOPPED
+            m = QRegularExpression("STATE\\|ZONE\\|(\\w)\\|(\\w+)").match(line);
+            if (m.hasMatch()) {
+                bool stopped = (m.captured(2) == "STOPPED");
+                QString text = "Zone " + m.captured(1) + ": ";
+                text += stopped ? "STOPPED" : "running";
+                QLabel *z = (m.captured(1) == "A") ? zoneA : zoneB;
+                z->setText(text);
+                styleZone(z, stopped);
+            }
+        }
+    });
+
+    // When the controller ends
+    QObject::connect(controller,
+        QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+        [=](int code, QProcess::ExitStatus) {
+            if (code == 0) setStatus("Finished", "#16a34a");
+            else setStatus("Stopped", "#b91c1c");
+            startButton->setEnabled(true);
+            stopButton->setEnabled(false);
+            for (int i = 0; i < controlButtons.size(); i++) {
+                controlButtons[i]->setEnabled(false);
+            }
+        });
+
+    // If ./fleet_controller cannot start
+    QObject::connect(controller, &QProcess::errorOccurred, [=](QProcess::ProcessError) {
+        if (controller->state() == QProcess::NotRunning) {
+            setStatus("Could not start ./fleet_controller (build it first)", "#b91c1c");
+            startButton->setEnabled(true);
+            stopButton->setEnabled(false);
+        }
+    });
+
+    // Send one command line to the controller (it reads commands from stdin)
+    auto sendCommand = [controller](const char *cmd) {
+        if (controller->state() == QProcess::Running) {
+            controller->write(cmd);
+        }
+    };
+
+    // Start button
+    QObject::connect(startButton, &QPushButton::clicked, [=]() {
+        resetTable();
+        zoneA->setText("Zone A: running");
+        zoneB->setText("Zone B: running");
+        styleZone(zoneA, false);
+        styleZone(zoneB, false);
+        setStatus("Running...", "#0284c7");
+        startButton->setEnabled(false);
+        stopButton->setEnabled(true);
+        for (int i = 0; i < controlButtons.size(); i++) {
+            controlButtons[i]->setEnabled(true);
+        }
+        controller->start("./fleet_controller", QStringList());
+    });
+
+    // Shut down button: sends SIGINT, the same as pressing Ctrl+C
+    QObject::connect(stopButton, &QPushButton::clicked, [=]() {
+        if (controller->state() != QProcess::NotRunning) {
+            ::kill((pid_t)controller->processId(), SIGINT);
+            setStatus("Stopping...", "#d97706");
+        }
+    });
+
+    // E-Stop and Zone Stop buttons
+    QObject::connect(estopButton, &QPushButton::clicked, [=]() { sendCommand("ESTOP\n"); });
+    QObject::connect(resumeButton, &QPushButton::clicked, [=]() { sendCommand("RESUME\n"); });
+    QObject::connect(stopA, &QPushButton::clicked, [=]() { sendCommand("ZSTOP A\n"); });
+    QObject::connect(resumeA, &QPushButton::clicked, [=]() { sendCommand("ZRESUME A\n"); });
+    QObject::connect(stopB, &QPushButton::clicked, [=]() { sendCommand("ZSTOP B\n"); });
+    QObject::connect(resumeB, &QPushButton::clicked, [=]() { sendCommand("ZRESUME B\n"); });
+
+    // When the window is closed: stop the controller cleanly first
+    QObject::connect(&app, &QApplication::aboutToQuit, [=]() {
+        if (controller->state() != QProcess::NotRunning) {
+            ::kill((pid_t)controller->processId(), SIGINT);
+            controller->waitForFinished(3000);
+        }
+    });
+
+    window.resize(760, 700);
+    window.show();
+    return app.exec();
+}
