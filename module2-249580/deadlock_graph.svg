@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="450">
+<rect width="100%" height="100%" fill="white"/>
+<path d="M90,50 V370 H660" stroke="black" fill="none"/>
+<text x="350.0" y="25" text-anchor="middle" font-size="18">Deadlock Recovery Simulation</text>
+<text x="350.0" y="435" text-anchor="middle">Number of Robots</text>
+<text x="20" y="225.0" transform="rotate(-90 20 225.0)" text-anchor="middle">Time (ms)</text>
+<circle cx="90.0" cy="162.45615234354773" r="5" fill="blue"/>
+<text x="90.0" y="152.45615234354773" text-anchor="middle" font-size="11">0.000125</text>
+<circle cx="232.5" cy="107.90877698855104" r="5" fill="blue"/>
+<text x="232.5" y="97.90877698855104" text-anchor="middle" font-size="11">0.000158</text>
+<circle cx="375.0" cy="191.1052903049398" r="5" fill="blue"/>
+<text x="375.0" y="181.1052903049398" text-anchor="middle" font-size="11">0.000108</text>
+<circle cx="517.5" cy="118.93889396396901" r="5" fill="blue"/>
+<text x="517.5" y="108.93889396396901" text-anchor="middle" font-size="11">0.000151</text>
+<circle cx="660.0" cy="103.33333333333331" r="5" fill="blue"/>
+<text x="660.0" y="93.33333333333331" text-anchor="middle" font-size="11">0.000161</text>
+<polyline points="90.0,162.45615234354773 232.5,107.90877698855104 375.0,191.1052903049398 517.5,118.93889396396901 660.0,103.33333333333331" fill="none" stroke="blue" stroke-width="2"/>
+</svg>
