@@ -126,6 +126,7 @@ found:
   p->pid = allocpid();
   p->priority = 5;
   p->peakmem = 0;
+  p->child_count = 0;
   p->state = USED;
 
   // Allocate a trapframe page.
@@ -304,6 +305,7 @@ kfork(void)
 
   acquire(&wait_lock);
   np->parent = p;
+  p->child_count++;
   release(&wait_lock);
 
   acquire(&np->lock);
@@ -322,6 +324,9 @@ reparent(struct proc *p)
 
   for (pp = proc; pp < &proc[NPROC]; pp++) {
     if (pp->parent == p) {
+      if (p->child_count > 0)
+        p->child_count--;
+      initproc->child_count++;
       pp->parent = initproc;
       wakeup(initproc);
     }
@@ -404,6 +409,8 @@ kwait(uint64 addr)
             return -1;
           }
           pp->parent = 0;
+          if (p->child_count > 0)
+            p->child_count--;
           freeproc(pp);
           release(&pp->lock);
           release(&wait_lock);
@@ -766,4 +773,17 @@ getmemsize(int pid)
   }
 
   return -1;
+}
+
+int
+getchildcount(void)
+{
+  struct proc *p = myproc();
+  int count;
+
+  acquire(&wait_lock);
+  count = p->child_count;
+  release(&wait_lock);
+
+  return count;
 }

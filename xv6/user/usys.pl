@@ -45,3 +45,4 @@ entry("uptime");
 entry("sync");
 entry("setpriority");
 entry("getmemsize");
+entry("getchildcount");
