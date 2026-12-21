@@ -2,7 +2,7 @@
 CXX = g++
 CXXFLAGS = -std=c++17 -pthread -Iinclude
 
-all: inventory charger charge_manager signals threads sync ipc allocation
+all: inventory charger charge_manager signals threads charging_timer sync ipc allocation
 
 inventory:
 	$(CXX) $(CXXFLAGS) src/main.cpp src/inventory.cpp -o output/inventory
@@ -30,3 +30,6 @@ allocation:
 
 clean:
 	rm -f output/*
+
+charging_timer:
+	$(CXX) $(CXXFLAGS) src/charging_timer.cpp -o output/charging_timer
