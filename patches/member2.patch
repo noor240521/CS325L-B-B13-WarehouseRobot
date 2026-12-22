@@ -1,0 +1,197 @@
+diff --git a/xv6/Makefile b/xv6/Makefile
+index 3843d02..4452c76 100644
+--- a/xv6/Makefile
++++ b/xv6/Makefile
+@@ -153,6 +153,7 @@ UPROGS=\
+ 	$U/_forphan\
+ 	$U/_dorphan\
+ 	$U/_sync\
++	$U/_child_test\
+ 
+ fs.img: mkfs/mkfs README $(UPROGS)
+ 	mkfs/mkfs fs.img README $(UPROGS)
+diff --git a/xv6/kernel/defs.h b/xv6/kernel/defs.h
+index 7f854aa..a0f6a59 100644
+--- a/xv6/kernel/defs.h
++++ b/xv6/kernel/defs.h
+@@ -105,6 +105,7 @@ int             either_copyout(int user_dst, uint64 dst, void *src, uint64 len);
+ int             either_copyin(void *dst, int user_src, uint64 src, uint64 len);
+ void            procdump(void);
+ uint64 getmemsize(int);
++int             getchildcount(void);
+ 
+ // swtch.S
+ void            swtch(struct context*, struct context*);
+diff --git a/xv6/kernel/proc.c b/xv6/kernel/proc.c
+index df8a339..a0d9200 100644
+--- a/xv6/kernel/proc.c
++++ b/xv6/kernel/proc.c
+@@ -126,6 +126,7 @@ found:
+   p->pid = allocpid();
+   p->priority = 5;
+   p->peakmem = 0;
++  p->child_count = 0;
+   p->state = USED;
+ 
+   // Allocate a trapframe page.
+@@ -304,6 +305,7 @@ kfork(void)
+ 
+   acquire(&wait_lock);
+   np->parent = p;
++  p->child_count++;
+   release(&wait_lock);
+ 
+   acquire(&np->lock);
+@@ -322,6 +324,9 @@ reparent(struct proc *p)
+ 
+   for (pp = proc; pp < &proc[NPROC]; pp++) {
+     if (pp->parent == p) {
++      if (p->child_count > 0)
++        p->child_count--;
++      initproc->child_count++;
+       pp->parent = initproc;
+       wakeup(initproc);
+     }
+@@ -404,6 +409,8 @@ kwait(uint64 addr)
+             return -1;
+           }
+           pp->parent = 0;
++          if (p->child_count > 0)
++            p->child_count--;
+           freeproc(pp);
+           release(&pp->lock);
+           release(&wait_lock);
+@@ -767,3 +774,16 @@ getmemsize(int pid)
+ 
+   return -1;
+ }
++
++int
++getchildcount(void)
++{
++  struct proc *p = myproc();
++  int count;
++
++  acquire(&wait_lock);
++  count = p->child_count;
++  release(&wait_lock);
++
++  return count;
++}
+diff --git a/xv6/kernel/proc.h b/xv6/kernel/proc.h
+index 470e5a8..8490611 100644
+--- a/xv6/kernel/proc.h
++++ b/xv6/kernel/proc.h
+@@ -92,6 +92,7 @@ struct proc {
+ 
+   // wait_lock must be held when using this:
+   struct proc *parent; // Parent process
++  int child_count;
+ 
+   // these are private to the process, so p->lock need not be held.
+   uint64 kstack;               // Virtual address of kernel stack
+diff --git a/xv6/kernel/syscall.c b/xv6/kernel/syscall.c
+index 033a9c4..34462cc 100644
+--- a/xv6/kernel/syscall.c
++++ b/xv6/kernel/syscall.c
+@@ -104,6 +104,7 @@ extern uint64 sys_mkdir(void);
+ extern uint64 sys_close(void);
+ extern uint64 sys_setpriority(void);
+ extern uint64 sys_getmemsize(void);
++extern uint64 sys_getchildcount(void);
+ extern uint64 sys_sync(void);
+ 
+ // An array mapping syscall numbers from syscall.h
+@@ -133,6 +134,7 @@ static uint64 (*syscalls[])(void) = {
+   [SYS_close]   = sys_close,
+   [SYS_setpriority] = sys_setpriority,
+   [SYS_getmemsize] = sys_getmemsize,
++  [SYS_getchildcount] = sys_getchildcount,
+   [SYS_sync]    = sys_sync,
+   // clang-format on
+ };
+diff --git a/xv6/kernel/syscall.h b/xv6/kernel/syscall.h
+index f73ba9d..99902e1 100644
+--- a/xv6/kernel/syscall.h
++++ b/xv6/kernel/syscall.h
+@@ -22,4 +22,5 @@
+ #define SYS_close  21
+ #define SYS_sync   22
+ #define SYS_setpriority 23
+-#define SYS_getmemsize 24
+\ No newline at end of file
++#define SYS_getmemsize 24
++#define SYS_getchildcount 25
+diff --git a/xv6/kernel/sysproc.c b/xv6/kernel/sysproc.c
+index 08f981e..8552ba6 100644
+--- a/xv6/kernel/sysproc.c
++++ b/xv6/kernel/sysproc.c
+@@ -127,4 +127,9 @@ sys_getmemsize(void)
+   int pid;
+   argint(0, &pid);
+   return getmemsize(pid);
+-}
+\ No newline at end of file
++}
++uint64
++sys_getchildcount(void)
++{
++  return getchildcount();
++}
+diff --git a/xv6/user/child_test.c b/xv6/user/child_test.c
+new file mode 100644
+index 0000000..46f4845
+--- /dev/null
++++ b/xv6/user/child_test.c
+@@ -0,0 +1,30 @@
++#include "kernel/types.h"
++#include "kernel/stat.h"
++#include "user/user.h"
++
++int
++main(void)
++{
++  int pid;
++
++  printf("Initial child count: %d\n", getchildcount());
++
++  pid = fork();
++
++  if (pid < 0) {
++    printf("Fork failed\n");
++    exit(1);
++  }
++
++  if (pid == 0) {
++    exit(0);
++  }
++
++  printf("After fork: %d\n", getchildcount());
++
++  wait(0);
++
++  printf("After wait: %d\n", getchildcount());
++
++  exit(0);
++}
+diff --git a/xv6/user/user.h b/xv6/user/user.h
+index 6af30b1..4d288a5 100644
+--- a/xv6/user/user.h
++++ b/xv6/user/user.h
+@@ -26,6 +26,7 @@ int pause(int);
+ int uptime(void);
+ int setpriority(int, int);
+ int getmemsize(int);
++int getchildcount(void);
+ int sync(void);
+ 
+ // ulib.c
+diff --git a/xv6/user/usys.pl b/xv6/user/usys.pl
+index 494f164..5b4ac01 100755
+--- a/xv6/user/usys.pl
++++ b/xv6/user/usys.pl
+@@ -45,3 +45,4 @@ entry("uptime");
+ entry("sync");
+ entry("setpriority");
+ entry("getmemsize");
++entry("getchildcount");

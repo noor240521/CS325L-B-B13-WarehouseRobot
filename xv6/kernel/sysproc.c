@@ -128,3 +128,8 @@ sys_getmemsize(void)
   argint(0, &pid);
   return getmemsize(pid);
 }
+uint64
+sys_getchildcount(void)
+{
+  return getchildcount();
+}

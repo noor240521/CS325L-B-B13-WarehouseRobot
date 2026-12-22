@@ -26,6 +26,7 @@ int pause(int);
 int uptime(void);
 int setpriority(int, int);
 int getmemsize(int);
+int getchildcount(void);
 int sync(void);
 
 // ulib.c

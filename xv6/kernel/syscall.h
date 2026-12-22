@@ -23,3 +23,4 @@
 #define SYS_sync   22
 #define SYS_setpriority 23
 #define SYS_getmemsize 24
+#define SYS_getchildcount 25
