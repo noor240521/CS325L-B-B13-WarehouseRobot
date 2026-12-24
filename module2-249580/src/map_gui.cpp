@@ -281,7 +281,7 @@ protected:
     }
 };
 
-class MainWindow : public QMainWindow
+class PathTrafficWindow : public QMainWindow
 {
     WarehouseMap *map;
     QTimer *timer;
@@ -380,7 +380,7 @@ class MainWindow : public QMainWindow
         awaitingRouteLine = false;
         backendRouteLoaded = false;
 
-        backendProcess->setWorkingDirectory(QDir::currentPath());
+        backendProcess->setWorkingDirectory(QDir(QCoreApplication::applicationDirPath() + "/../module2-249580").absolutePath());
         backendProcess->start("./build/process_manager");
 
         if (!backendProcess->waitForStarted(3000))
@@ -552,7 +552,7 @@ class MainWindow : public QMainWindow
 
 public:
 
-    MainWindow()
+    PathTrafficWindow(QWidget *parent = nullptr) : QMainWindow(parent)
     {
         setWindowTitle("B13 | Warehouse Operations Centre");
         resize(1600,790);
@@ -971,13 +971,10 @@ commandLayout->addWidget(routeStat);
     }
 };
 
-int main(int argc,char *argv[])
+
+
+
+QWidget *createPathTrafficTab(QWidget *parent)
 {
-    QApplication app(argc,argv);
-    app.setStyle("Fusion");
-
-    MainWindow window;
-    window.show();
-
-    return app.exec();
+    return new PathTrafficWindow(parent);
 }

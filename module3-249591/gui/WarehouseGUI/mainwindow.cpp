@@ -13,7 +13,7 @@
 #include <QInputDialog>
 #include <QMessageBox>
 
-MainWindow::MainWindow(QWidget *parent)
+InventoryWindow::InventoryWindow(QWidget *parent)
     : QMainWindow(parent), ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
@@ -149,8 +149,14 @@ MainWindow::MainWindow(QWidget *parent)
     setCentralWidget(tabs);
 }
 
-MainWindow::~MainWindow()
+InventoryWindow::~InventoryWindow()
 {
     delete ui;
 }
 
+
+
+QWidget *createInventoryTab(QWidget *parent)
+{
+    return new InventoryWindow(parent);
+}

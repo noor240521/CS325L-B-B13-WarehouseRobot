@@ -9,13 +9,13 @@ class MainWindow;
 }
 QT_END_NAMESPACE
 
-class MainWindow : public QMainWindow
+class InventoryWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    MainWindow(QWidget *parent = nullptr);
-    ~MainWindow();
+    InventoryWindow(QWidget *parent = nullptr);
+    ~InventoryWindow();
 
 private:
     Ui::MainWindow *ui;
